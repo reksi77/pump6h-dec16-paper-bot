@@ -58,7 +58,8 @@ const FILLER = {
   everySlots: 900, // pacing: one filler at most per this many slots
   distinctGoal: 30,
 };
-const ORDER_CAP_FRAC = 0.0085; // stay under 100bps-of-real-reserve cap with margin for 2-slot drift
+const ORDER_CAP_FRAC = 0.008;
+const SELL_CAP_FRAC = 0.0055; // sells execute into a falling reserve; leave more margin // stay under 100bps-of-real-reserve cap with margin for 2-slot drift
 const MAX_POSITIONS = 5;
 const MAX_ORDERS_PER_BATCH = 16;
 
@@ -164,7 +165,7 @@ function sellOrders(pos: Position, s: MintState, budget: number): Order[] {
   // reserve cap (valued at the current mark).
   const orders: Order[] = [];
   if (pos.tokens <= 0n || s.price <= 0) return orders;
-  const capLamports = ORDER_CAP_FRAC * s.realSol * LAMPORTS;
+  const capLamports = SELL_CAP_FRAC * s.realSol * LAMPORTS;
   let chunkTokens = BigInt(Math.max(1, Math.floor(capLamports / s.price)));
   if (chunkTokens <= 0n) chunkTokens = pos.tokens;
   let remaining = pos.tokens;
@@ -309,7 +310,7 @@ function handleBatch(msg: any): Order[] {
     }
     // Re-issue sells if a previous exit left a remainder (partial fill or
     // chunk budget): a stuck remainder would block a position slot forever.
-    if ((exit || pos.selling) && slot - pos.lastSellSlot >= 60) {
+    if ((exit || pos.selling) && slot - pos.lastSellSlot >= 150) {
       const sells = sellOrders(pos, s, MAX_ORDERS_PER_BATCH - orders.length);
       if (sells.length) { orders.push(...sells); pos.selling = true; pos.lastSellSlot = slot; }
     }
