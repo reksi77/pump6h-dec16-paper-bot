@@ -45,6 +45,7 @@ const MAIN = {
   creatorDumpSol: 0.5,
   realFloor: 8, // exit if real reserve collapses below this
   cooldownSlots: 4500,
+  lossStopSol: 0.35, // stop opening main positions once equity is down this much
 };
 const FILLER = {
   sizeSol: 0.012,
@@ -345,7 +346,13 @@ function handleBatch(msg: any): Order[] {
   if (scanNow) lastScanSlot = slot;
 
   // --- new main entries ---
-  if (scanNow && openCount < MAX_POSITIONS && orders.length < MAX_ORDERS_PER_BATCH) {
+  let equitySol = cashSol;
+  for (const pos of positions.values()) {
+    const s = mints.get(pos.mint);
+    if (s && pos.tokens > 0n) equitySol += (Number(pos.tokens) * s.price) / LAMPORTS;
+  }
+  const lossStopped = equitySol < 10 - MAIN.lossStopSol;
+  if (scanNow && !lossStopped && openCount < MAX_POSITIONS && orders.length < MAX_ORDERS_PER_BATCH) {
     const cands: { s: MintState; score: number }[] = [];
     for (const s of mints.values()) {
       if (positions.has(s.mint) || s.complete || s.price <= 0) continue;

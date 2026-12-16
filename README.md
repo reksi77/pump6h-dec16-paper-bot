@@ -39,6 +39,10 @@ was left out on purpose.
   bonding-curve completion. Sells are chunked under the same per-order
   cap. Slippage tolerance is set wide: in this replay a failed
   transaction costs more than the slippage it would protect against.
+- **Loss stop.** Once marked equity is down 0.35 SOL from the 10 SOL
+  start, no new main positions open (exits and the filler sleeve
+  continue). The dev window never trips it; it exists to truncate the
+  left tail the stress copies show.
 - **Filler sleeve.** The guardrail needs round trips of at least
   0.01 SOL on at least 20 coins. If the main sleeve is too selective to
   reach that in a quiet window, the bot makes one small (0.012 SOL)
