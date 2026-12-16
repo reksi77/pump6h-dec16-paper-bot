@@ -31,7 +31,7 @@ const MAIN = {
   trailMax: 0.25,
   recentWindow: 750,
   recentMin: -0.05, // not actively dumping right now
-  minBuyers: 18, // distinct buyers in trail window
+  minBuyers: 12, // distinct buyers in trail window
   minBuyShare: 0.5,
   targetSol: 0.9,
   targetVsolFrac: 0.018, // also cap target at 1.8% of virtual reserve
@@ -49,14 +49,14 @@ const MAIN = {
 const FILLER = {
   sizeSol: 0.012,
   minAgeSlots: 1500,
-  realMin: 10,
+  realMin: 6,
   trailWindow: 750,
-  trailAbsMax: 0.1,
+  trailAbsMax: 0.15,
   timeStopSlots: 375,
   takeProfit: 0.15,
   stopLoss: -0.1,
-  everySlots: 2500, // pacing: one filler at most per this many slots
-  distinctGoal: 26,
+  everySlots: 900, // pacing: one filler at most per this many slots
+  distinctGoal: 30,
 };
 const ORDER_CAP_FRAC = 0.0085; // stay under 100bps-of-real-reserve cap with margin for 2-slot drift
 const MAX_POSITIONS = 5;
@@ -88,6 +88,7 @@ interface Position {
   spentSol: number;
   pendingBuySol: number;
   selling: boolean;
+  lastSellSlot: number;
   tokens: bigint;
 }
 
@@ -99,6 +100,7 @@ const boughtSol = new Map<string, number>();
 let orderCounter = 0;
 let firstBatchSlot: number | null = null;
 let lastFillerSlot = -1_000_000;
+let lastScanSlot = -1_000_000;
 let cashSol = 10;
 
 function mintState(mint: string, slot: number): MintState {
@@ -252,7 +254,7 @@ function handleBatch(msg: any): Order[] {
         pos = {
           mint: p.mint, sleeve: "main", entrySlot: slot, firstFillPrice: null,
           avgPrice: null, peakPrice: 0, targetSol: 0, spentSol: 0,
-          pendingBuySol: 0, selling: false, tokens: 0n,
+          pendingBuySol: 0, selling: false, lastSellSlot: -1, tokens: 0n,
         };
         positions.set(p.mint, pos);
       }
@@ -278,6 +280,13 @@ function handleBatch(msg: any): Order[] {
     }
   }
 
+  // drop phantom positions that never filled, so they cannot block slots
+  for (const [mint, pos] of [...positions]) {
+    if (pos.tokens <= 0n && pos.pendingBuySol <= 0 && pos.spentSol <= 0 && slot - pos.entrySlot > 300) {
+      positions.delete(mint);
+    }
+  }
+
   // --- exits first ---
   for (const pos of [...positions.values()].sort((a, b) => (a.mint < b.mint ? -1 : 1))) {
     const s = mints.get(pos.mint);
@@ -298,9 +307,11 @@ function handleBatch(msg: any): Order[] {
       else if (s.lastCreatorSellSlot >= pos.entrySlot && s.lastCreatorSellSol >= MAIN.creatorDumpSol) exit = true;
       else if (s.complete) exit = true;
     }
-    if (exit && !pos.selling) {
+    // Re-issue sells if a previous exit left a remainder (partial fill or
+    // chunk budget): a stuck remainder would block a position slot forever.
+    if ((exit || pos.selling) && slot - pos.lastSellSlot >= 60) {
       const sells = sellOrders(pos, s, MAX_ORDERS_PER_BATCH - orders.length);
-      if (sells.length) { orders.push(...sells); pos.selling = true; }
+      if (sells.length) { orders.push(...sells); pos.selling = true; pos.lastSellSlot = slot; }
     }
   }
 
@@ -322,8 +333,13 @@ function handleBatch(msg: any): Order[] {
     pos.pendingBuySol += size;
   }
 
+  // Entry scans run every ~60 slots, not every batch: exits and scale-ins
+  // stay per-batch, but scanning every mint per batch is wasted work.
+  const scanNow = slot - lastScanSlot >= 60;
+  if (scanNow) lastScanSlot = slot;
+
   // --- new main entries ---
-  if (openCount < MAX_POSITIONS && orders.length < MAX_ORDERS_PER_BATCH) {
+  if (scanNow && openCount < MAX_POSITIONS && orders.length < MAX_ORDERS_PER_BATCH) {
     const cands: { s: MintState; score: number }[] = [];
     for (const s of mints.values()) {
       if (positions.has(s.mint) || s.complete || s.price <= 0) continue;
@@ -354,7 +370,7 @@ function handleBatch(msg: any): Order[] {
       positions.set(s.mint, {
         mint: s.mint, sleeve: "main", entrySlot: slot, firstFillPrice: null,
         avgPrice: null, peakPrice: s.price, targetSol: target, spentSol: 0,
-        pendingBuySol: size, selling: false, tokens: 0n,
+        pendingBuySol: size, selling: false, lastSellSlot: -1, tokens: 0n,
       });
       orders.push(buyOrder(s.mint, size));
       slotsLeft--;
@@ -364,9 +380,10 @@ function handleBatch(msg: any): Order[] {
   // --- filler sleeve for the distinct-coin guardrail ---
   const distinctSoFar = new Set([...roundTripped, ...positions.keys()]).size;
   if (
+    scanNow &&
     distinctSoFar < FILLER.distinctGoal &&
     slot - lastFillerSlot >= FILLER.everySlots &&
-    positions.size <= MAX_POSITIONS - 2 &&
+    positions.size <= MAX_POSITIONS - 1 &&
     orders.length < MAX_ORDERS_PER_BATCH
   ) {
     const cands: MintState[] = [];
@@ -386,7 +403,7 @@ function handleBatch(msg: any): Order[] {
       positions.set(s.mint, {
         mint: s.mint, sleeve: "filler", entrySlot: slot, firstFillPrice: null,
         avgPrice: null, peakPrice: s.price, targetSol: FILLER.sizeSol, spentSol: 0,
-        pendingBuySol: FILLER.sizeSol, selling: false, tokens: 0n,
+        pendingBuySol: FILLER.sizeSol, selling: false, lastSellSlot: -1, tokens: 0n,
       });
       orders.push(buyOrder(s.mint, FILLER.sizeSol));
       lastFillerSlot = slot;
