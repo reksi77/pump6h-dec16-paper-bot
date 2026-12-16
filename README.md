@@ -19,18 +19,19 @@ charged. Fresh-launch momentum, chasing big buys, dip-buying capitulation
 and near-graduation entries all had clearly negative mean forward returns
 (typically -3% to -15% per trade). The only bucket that was not clearly
 negative was "survivors": coins at least ~4500 slots old, real reserve
-15-60 SOL, trailing 2250-slot return between +5% and +25%, with broad
-buyer participation. That bucket is the whole strategy; everything else
+15-45 SOL, trailing 2250-slot return between +8% and +20%, with broad
+buyer participation and buy share at least 55% of window volume. That bucket is the whole strategy; everything else
 was left out on purpose.
 
 ## Strategy
 
 - **Main sleeve.** Buy survivors only (age, reserve band, gentle uptrend,
-  at least 18 distinct buyers in the trend window, buy share at least
-  half, no recent creator dump, not actively falling in the last 750
+  at least 12 distinct buyers in the trend window, buy share at least
+  55%, no recent creator dump, not actively falling in the last 750
   slots). Scale in over up to 1500 slots in orders that stay under the
   100bps-of-real-reserve per-order cap, toward a target of at most
-  0.9 SOL and at most 1.8% of the virtual reserve, and stop adding if
+  0.4 SOL and at most 0.9% of the virtual reserve (larger targets lost
+  more to their own price impact than the edge was worth), and stop adding if
   the price has already run +10% from the first fill.
 - **Exits.** +50% take-profit, -15% stop, 25% trailing stop once the
   peak is +20%, 4500-slot time stop, plus immediate exit on a creator

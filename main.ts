@@ -25,16 +25,16 @@ const LAMPORTS = 1_000_000_000;
 const MAIN = {
   minAgeSlots: 4500,
   realMin: 15, // SOL
-  realMax: 60,
+  realMax: 45,
   trailWindow: 2250,
-  trailMin: 0.05,
-  trailMax: 0.25,
+  trailMin: 0.08,
+  trailMax: 0.20,
   recentWindow: 750,
   recentMin: -0.05, // not actively dumping right now
   minBuyers: 12, // distinct buyers in trail window
-  minBuyShare: 0.5,
-  targetSol: 0.9,
-  targetVsolFrac: 0.018, // also cap target at 1.8% of virtual reserve
+  minBuyShare: 0.55,
+  targetSol: 0.4,
+  targetVsolFrac: 0.009, // also cap target at 1.8% of virtual reserve
   scaleInSlots: 1500,
   scaleInMaxChase: 0.1, // stop adding if price ran +10% from first fill
   takeProfit: 0.5,
