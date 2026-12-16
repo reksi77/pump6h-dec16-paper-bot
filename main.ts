@@ -103,6 +103,7 @@ let firstBatchSlot: number | null = null;
 let lastFillerSlot = -1_000_000;
 let lastScanSlot = -1_000_000;
 let cashSol = 10;
+const pendingBuys = new Map<string, { mint: string; sol: number }>();
 
 function mintState(mint: string, slot: number): MintState {
   let s = mints.get(mint);
@@ -153,8 +154,10 @@ type Order =
 function nextId(): string { return `o${orderCounter++}`; }
 
 function buyOrder(mint: string, sol: number): Order {
+  const id = nextId();
+  pendingBuys.set(id, { mint, sol });
   return {
-    side: "buy", client_id: nextId(), mint,
+    side: "buy", client_id: id, mint,
     quote_lamports: String(Math.max(1, Math.floor(sol * LAMPORTS))),
     max_slippage_bps: 10000, // a rejected/failed tx costs more than slippage protection saves here
   };
@@ -229,18 +232,19 @@ function handleBatch(msg: any): Order[] {
   for (const f of msg.fills ?? []) {
     const pos = positions.get(f.mint);
     if (!pos) continue;
+    if (f.side === "buy") {
+      const orig = pendingBuys.get(f.client_id);
+      if (orig) { pos.pendingBuySol = Math.max(0, pos.pendingBuySol - orig.sol); pendingBuys.delete(f.client_id); }
+    }
     if (f.status === "filled" && f.side === "buy") {
       const q = Number(f.quote_lamports) / LAMPORTS;
       const tok = Number(f.token_amount);
       pos.spentSol += q;
-      pos.pendingBuySol = Math.max(0, pos.pendingBuySol - q);
       boughtSol.set(f.mint, (boughtSol.get(f.mint) ?? 0) + q);
       if (tok > 0) {
         const px = Number(f.quote_lamports) / tok;
         if (pos.firstFillPrice === null) pos.firstFillPrice = px;
       }
-    } else if (f.side === "buy") {
-      pos.pendingBuySol = Math.max(0, pos.pendingBuySol - Number(f.quote_lamports) / LAMPORTS);
     }
   }
 
@@ -264,7 +268,8 @@ function handleBatch(msg: any): Order[] {
       if (pos.tokens > 0n && cost > 0) pos.avgPrice = cost / Number(pos.tokens);
     }
     for (const [mint, pos] of [...positions]) {
-      if (!seen.has(mint) && pos.pendingBuySol <= 0) {
+      if (!seen.has(mint)) pos.tokens = 0n;
+      if (!seen.has(mint) && (pos.pendingBuySol <= 0 || slot - pos.entrySlot > 300)) {
         if ((boughtSol.get(mint) ?? 0) >= 0.01) roundTripped.add(mint);
         positions.delete(mint);
         cooldownUntil.set(mint, slot + MAIN.cooldownSlots);
